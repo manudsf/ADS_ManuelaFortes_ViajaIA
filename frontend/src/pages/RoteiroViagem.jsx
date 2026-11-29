@@ -44,6 +44,27 @@ function linkGoogleFlights(destino, dataInicio, dataFim) {
   return `https://www.google.com/travel/flights?q=${encodeURIComponent(partes.join(" "))}`;
 }
 
+// Abre a hospedagem sugerida no Google Maps (localização, fotos e avaliações).
+function linkMapsHospedagem(hospedagem, destino) {
+  const consulta = [hospedagem.nome, hospedagem.bairro, destino].filter(Boolean).join(", ");
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(consulta)}`;
+}
+
+// Busca a hospedagem sugerida no Booking já com as datas e o número de pessoas do roteiro.
+function linkBookingHospedagem(hospedagem, destino, dataInicio, dataFim, pessoas) {
+  const params = new URLSearchParams({
+    ss: [hospedagem.nome, destino].filter(Boolean).join(", "),
+    group_adults: String(Math.max(pessoas, 1)),
+    no_rooms: String(Math.max(Math.ceil(pessoas / 2), 1)),
+  });
+  if (dataInicio && dataFim) {
+    params.set("checkin", dataInicio);
+    params.set("checkout", dataFim);
+  }
+
+  return `https://www.booking.com/searchresults.html?${params.toString()}`;
+}
+
 // Converte qualquer cor moderna (oklch, lab, color-mix...) para rgb(), que o html2canvas entende.
 function converterParaRgb(cor) {
   const canvas = document.createElement("canvas");
@@ -456,6 +477,32 @@ export default function RoteiroViagem() {
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-turq">Custo estimado por pessoa</p>
               <p className="mt-1 font-display text-4xl text-ink">{moeda(resumo.custoEstimadoPorPessoa) ?? "—"}</p>
               {hospedagem?.motivo && <p className="mt-3 text-muted">{hospedagem.motivo}</p>}
+              {hospedagem?.nome && (
+                <div data-pdf-ignore className="mt-4 flex flex-wrap gap-3">
+                  <a
+                    href={linkMapsHospedagem(hospedagem, roteiro?.destino ?? viagem?.nome ?? "")}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-full border border-turq px-4 py-2 text-sm font-bold text-turq transition hover:bg-turq hover:text-on-accent"
+                  >
+                    Ver no Google Maps
+                  </a>
+                  <a
+                    href={linkBookingHospedagem(
+                      hospedagem,
+                      roteiro?.destino ?? viagem?.nome ?? "",
+                      resumo.dataInicio ? String(resumo.dataInicio).slice(0, 10) : null,
+                      resumo.dataFim ? String(resumo.dataFim).slice(0, 10) : null,
+                      pessoas
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-full border border-turq px-4 py-2 text-sm font-bold text-turq transition hover:bg-turq hover:text-on-accent"
+                  >
+                    Buscar no Booking
+                  </a>
+                </div>
+              )}
               {resumo.observacoes && <p className="mt-2 text-sm text-muted">{resumo.observacoes}</p>}
               <p className="mt-3 text-xs text-muted">
                 Valores aproximados, estimados pela IA. Confirme antes de reservar.
