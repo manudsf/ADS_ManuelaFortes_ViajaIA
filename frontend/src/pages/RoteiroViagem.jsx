@@ -1,95 +1,33 @@
-import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { motion } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { api } from "../services/api.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import CampoData from "../components/CampoData.jsx";
+import Icone from "../components/roteiro/Icone.jsx";
+import ResumoRoteiro from "../components/roteiro/ResumoRoteiro.jsx";
+import SeletorDias from "../components/roteiro/SeletorDias.jsx";
+import DiaRoteiro from "../components/roteiro/DiaRoteiro.jsx";
+import EstadoVazio from "../components/roteiro/EstadoVazio.jsx";
+import EsqueletoRoteiro from "../components/roteiro/EsqueletoRoteiro.jsx";
+import { BOTAO_CONTORNO, FOCO, ICONE_BOTAO } from "../components/roteiro/estilos.js";
 import { formatarDataBR, paraIso } from "../utils/data.js";
+import {
+  linkBookingHospedagem,
+  linkGoogleFlights,
+  linkMapsDoDia,
+  linkMapsHospedagem,
+  periodoPorExtenso,
+} from "../utils/roteiro.js";
 
-const PERIODOS = [
-  { chave: "MANHA", rotulo: "Manhã" },
-  { chave: "TARDE", rotulo: "Tarde" },
-  { chave: "NOITE", rotulo: "Noite" },
-];
-
-const ROTULO_TIPO = {
-  HOSPEDAGEM: "Hospedagem",
-  PONTO_TURISTICO: "Ponto turístico",
-  ATIVIDADE: "Atividade",
-  RESTAURANTE: "Restaurante",
-};
-
-const LIMITE_PARADAS_MAPS = 10;
-
-const moeda = (valor) =>
-  typeof valor === "number" ? valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : null;
-
-const preco = (valor) => (valor === 0 ? "Grátis" : moeda(valor));
-
-// Monta a URL de rota do Google Maps com as paradas do dia, na ordem do roteiro.
-function linkMapsDoDia(dia, destino) {
-  const paradas = dia.itens
-    .map((item) => `${item.titulo}${destino ? `, ${destino}` : ""}`)
-    .slice(0, LIMITE_PARADAS_MAPS);
-
-  return `https://www.google.com/maps/dir/${paradas.map((p) => encodeURIComponent(p)).join("/")}`;
-}
-
-// Monta a busca de voos no Google Flights com o destino e as datas do roteiro.
-function linkGoogleFlights(destino, dataInicio, dataFim) {
-  const partes = [`Flights to ${destino}`];
-  if (dataInicio && dataFim) partes.push(`on ${dataInicio} through ${dataFim}`);
-
-  return `https://www.google.com/travel/flights?q=${encodeURIComponent(partes.join(" "))}`;
-}
-
-// Abre a hospedagem sugerida no Google Maps (localização, fotos e avaliações).
-function linkMapsHospedagem(hospedagem, destino) {
-  const consulta = [hospedagem.nome, hospedagem.bairro, destino].filter(Boolean).join(", ");
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(consulta)}`;
-}
-
-// Busca a hospedagem sugerida no Booking já com as datas e o número de pessoas do roteiro.
-function linkBookingHospedagem(hospedagem, destino, dataInicio, dataFim, pessoas) {
-  const params = new URLSearchParams({
-    ss: [hospedagem.nome, destino].filter(Boolean).join(", "),
-    group_adults: String(Math.max(pessoas, 1)),
-    no_rooms: String(Math.max(Math.ceil(pessoas / 2), 1)),
-  });
-  if (dataInicio && dataFim) {
-    params.set("checkin", dataInicio);
-    params.set("checkout", dataFim);
-  }
-
-  return `https://www.booking.com/searchresults.html?${params.toString()}`;
-}
-
-function Card({ rotulo, valor, detalhe }) {
-  return (
-    <div className="rounded-2xl border border-line bg-card p-5">
-      <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted">{rotulo}</p>
-      <p className="mt-2 font-display text-2xl leading-tight text-ink">{valor}</p>
-      {detalhe && <p className="mt-1 text-sm text-muted">{detalhe}</p>}
-    </div>
-  );
-}
-
-function ItemCard({ item }) {
-  return (
-    <div className="rounded-2xl border border-line bg-card p-5">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs font-bold uppercase tracking-[0.16em] text-muted">{ROTULO_TIPO[item.tipo]}</span>
-        {preco(item.valor) && <span className="text-sm font-bold text-turq">{preco(item.valor)}</span>}
-      </div>
-      <h3 className="mt-2 font-display text-2xl leading-tight text-ink">{item.titulo}</h3>
-      {item.descricao && <p className="mt-2 text-sm leading-relaxed text-muted">{item.descricao}</p>}
-    </div>
-  );
-}
+const plural = (n, singular, pluralTexto) => `${n} ${n === 1 ? singular : pluralTexto}`;
 
 export default function RoteiroViagem() {
   const { id } = useParams();
   const { usuario } = useAuth();
+  const reduzirMovimento = useReducedMotion();
+  const [parametros, setParametros] = useSearchParams();
+  const painelRef = useRef(null);
   const [viagem, setViagem] = useState(null);
   const [roteiro, setRoteiro] = useState(null);
   const [carregando, setCarregando] = useState(true);
@@ -164,6 +102,7 @@ export default function RoteiroViagem() {
       setViagem(await api.buscarViagem(id));
       setAjustes("");
       setMostrarAjustes(false);
+      setParametros({}, { replace: true });
     } catch (err) {
       setErro(err.message);
     } finally {
@@ -171,17 +110,12 @@ export default function RoteiroViagem() {
     }
   }
 
-  function abrirDiaNoMaps(dia) {
-    const destinoTexto = roteiro?.destino ?? viagem?.nome ?? "";
-    window.open(linkMapsDoDia(dia, destinoTexto), "_blank", "noopener");
-  }
-
-  function buscarVoos() {
-    const destinoTexto = roteiro?.destino ?? viagem?.nome ?? "";
-    const inicio = roteiro?.resumo?.dataInicio ?? (viagem?.dataInicio ? String(viagem.dataInicio).slice(0, 10) : null);
-    const fim = roteiro?.resumo?.dataFim ?? (viagem?.dataFim ? String(viagem.dataFim).slice(0, 10) : null);
-    window.open(linkGoogleFlights(destinoTexto, inicio, fim), "_blank", "noopener");
-  }
+  // Dados que vários trechos da tela usam (títulos, links, datas).
+  const destinoTexto = roteiro?.destino ?? viagem?.nome ?? "";
+  const dataInicioIso = (roteiro?.resumo?.dataInicio ?? viagem?.dataInicio)?.toString().slice(0, 10) ?? null;
+  const dataFimIso = (roteiro?.resumo?.dataFim ?? viagem?.dataFim)?.toString().slice(0, 10) ?? null;
+  const pessoas = viagem?.participantes.filter((p) => p.statusConvite === "ACEITO").length ?? 0;
+  const hospedagem = roteiro?.resumo?.hospedagem;
 
   async function baixarPdf() {
     if (!roteiro) return;
@@ -193,7 +127,7 @@ export default function RoteiroViagem() {
     const nomeArquivo =
       `roteiro-${destino}`
         .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[̀-ͯ]/g, "")
         .replace(/\s+/g, "-")
         .toLowerCase() + ".pdf";
 
@@ -204,22 +138,21 @@ export default function RoteiroViagem() {
         import("../pdf/RoteiroPdf.jsx"),
       ]);
 
-      const hospedagemPdf = roteiro.resumo?.hospedagem;
-      const inicio = (roteiro.resumo?.dataInicio ?? viagem?.dataInicio)?.toString().slice(0, 10) ?? null;
-      const fim = (roteiro.resumo?.dataFim ?? viagem?.dataFim)?.toString().slice(0, 10) ?? null;
-      const pessoasConfirmadas = viagem?.participantes.filter((p) => p.statusConvite === "ACEITO").length ?? 0;
-
       const blob = await pdf(
         <RoteiroPdf
           destino={destino}
-          periodo={inicio && fim ? `${formatarDataBR(inicio)} até ${formatarDataBR(fim)}` : "Datas a definir"}
-          pessoas={pessoasConfirmadas}
+          periodo={
+            dataInicioIso && dataFimIso
+              ? `${formatarDataBR(dataInicioIso)} até ${formatarDataBR(dataFimIso)}`
+              : "Datas a definir"
+          }
+          pessoas={pessoas}
           resumo={roteiro.resumo}
           dias={roteiro.dias}
-          linkMapsHospedagem={hospedagemPdf?.nome ? linkMapsHospedagem(hospedagemPdf, destino) : null}
+          linkMapsHospedagem={hospedagem?.nome ? linkMapsHospedagem(hospedagem, destino) : null}
           linkBooking={
-            hospedagemPdf?.nome
-              ? linkBookingHospedagem(hospedagemPdf, destino, inicio, fim, pessoasConfirmadas)
+            hospedagem?.nome
+              ? linkBookingHospedagem(hospedagem, destino, dataInicioIso, dataFimIso, pessoas)
               : null
           }
           linkDia={(dia) => linkMapsDoDia(dia, destino)}
@@ -242,67 +175,88 @@ export default function RoteiroViagem() {
     }
   }
 
-  if (carregando) {
-    return <main className="min-h-screen bg-bg px-6 py-12 text-muted">Carregando o roteiro...</main>;
+  // O dia aberto fica na URL (?dia=2), então recarregar ou compartilhar o link mantém o dia.
+  const dias = roteiro?.dias ?? [];
+  const indice = Math.max(
+    0,
+    dias.findIndex((d) => String(d.dia) === parametros.get("dia"))
+  );
+  const diaAtual = dias[indice];
+
+  function irParaDia(novoIndice, { rolar = false } = {}) {
+    const alvo = dias[novoIndice];
+    if (!alvo) return;
+
+    setParametros({ dia: String(alvo.dia) }, { replace: true });
+
+    // Ao usar "próximo dia" lá embaixo, volta para o começo do dia novo.
+    if (rolar) {
+      requestAnimationFrame(() =>
+        painelRef.current?.scrollIntoView({ block: "start", behavior: reduzirMovimento ? "auto" : "smooth" })
+      );
+    }
   }
 
-  const resumo = roteiro?.resumo;
-  const hospedagem = resumo?.hospedagem;
-  const pessoas = viagem?.participantes.filter((p) => p.statusConvite === "ACEITO").length ?? 0;
-
-  const periodo =
-    viagem?.dataInicio && viagem?.dataFim
-      ? `${formatarDataBR(viagem.dataInicio)} até ${formatarDataBR(viagem.dataFim)}`
-      : "Datas a definir";
+  const mostrarRoteiro = roteiro && !gerando && !carregando;
+  const periodoTexto = periodoPorExtenso(dataInicioIso, dataFimIso) || "Datas a definir";
 
   return (
-    <main className="min-h-screen bg-bg px-6 py-12">
+    <main className="min-h-screen bg-bg px-6 py-10 [font-variant-numeric:lining-nums] md:px-10 md:py-14">
       <div className="mx-auto max-w-5xl">
-        <Link to={`/viagens/${id}`} className="text-sm font-bold text-accent">
-          ← Voltar para a viagem
+        <Link to={`/viagens/${id}`} className={`inline-flex items-center gap-1 text-sm font-bold text-muted transition hover:text-accent ${FOCO}`}>
+          <Icone nome="esquerda" className="h-4 w-4" />
+          Voltar para a viagem
         </Link>
 
-        <motion.header
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: "easeOut" }}
-          className="mt-6 flex flex-wrap items-end justify-between gap-6 border-b border-line pb-8"
-        >
-          <div>
-            <p className="text-sm font-bold uppercase tracking-[0.2em] text-turq">Roteiro</p>
-            <h1 className="mt-2 font-display text-6xl leading-none text-ink">
-              {roteiro?.destino ?? viagem?.nome ?? "Roteiro"}
+        <header className="mt-6 flex flex-wrap items-end justify-between gap-x-8 gap-y-6">
+          <div className="min-w-0">
+            <h1 className="font-display text-6xl font-semibold leading-[0.95] text-balance text-ink md:text-8xl">
+              {destinoTexto || "Roteiro"}
             </h1>
-            <p className="mt-4 text-base text-muted">{periodo}</p>
+            <p className="mt-5 text-lg font-medium text-ink">{periodoTexto}</p>
+            {roteiro && (
+              <p className="text-muted">
+                {plural(dias.length, "dia", "dias")} para {plural(pessoas, "pessoa", "pessoas")}
+              </p>
+            )}
           </div>
 
-          {roteiro && (
-            <div className="flex flex-wrap gap-3">
+          {mostrarRoteiro && (
+            <div className="flex flex-wrap items-center gap-3">
               <button
+                type="button"
                 onClick={baixarPdf}
                 disabled={gerandoPdf}
-                className="rounded-full bg-turq px-5 py-2.5 font-bold text-on-accent disabled:opacity-60"
+                className={`inline-flex items-center gap-2 rounded-full bg-turq px-5 py-2.5 font-bold text-on-accent transition hover:brightness-110 disabled:opacity-60 ${FOCO}`}
               >
+                <Icone nome="baixar" className="h-5 w-5" />
                 {gerandoPdf ? "Gerando PDF..." : "Baixar em PDF"}
               </button>
-              <button
-                onClick={buscarVoos}
-                className="rounded-full border border-turq px-5 py-2.5 font-bold text-turq"
+              <a
+                href={linkGoogleFlights(destinoTexto, dataInicioIso, dataFimIso)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`${BOTAO_CONTORNO} py-2.5 text-base`}
               >
+                <Icone nome="aviao" className={`h-5 w-5 ${ICONE_BOTAO}`} />
                 Buscar voos
-              </button>
+                <span className="sr-only"> (abre em nova aba)</span>
+              </a>
               {souAdmin && (
                 <button
+                  type="button"
                   onClick={() => setMostrarAjustes((v) => !v)}
-                  disabled={gerando}
-                  className="rounded-full border border-turq px-5 py-2.5 font-bold text-turq disabled:opacity-60"
+                  aria-expanded={mostrarAjustes}
+                  aria-controls="painel-ajustes"
+                  className={`inline-flex items-center gap-2 rounded-full px-4 py-2.5 font-bold text-muted transition hover:bg-panel hover:text-ink ${FOCO}`}
                 >
-                  {gerando ? "Refazendo..." : "Refazer roteiro"}
+                  <Icone nome="refazer" className="h-5 w-5" />
+                  Refazer roteiro
                 </button>
               )}
             </div>
           )}
-        </motion.header>
+        </header>
 
         {erro && (
           <p role="alert" className="mt-6 font-medium text-accent">
@@ -310,33 +264,38 @@ export default function RoteiroViagem() {
           </p>
         )}
 
-        {roteiro && souAdmin && mostrarAjustes && (
-          <section className="mt-6 rounded-3xl border border-line bg-card p-6">
-            <p className="font-display text-2xl text-ink">O que o grupo gostaria de mudar?</p>
-            <p className="mt-1 text-sm text-muted">
+        {mostrarRoteiro && souAdmin && mostrarAjustes && (
+          <section id="painel-ajustes" className="mt-8 rounded-3xl bg-panel p-6 md:p-8">
+            <h2 className="font-display text-3xl font-semibold text-ink">O que o grupo gostaria de mudar?</h2>
+            <p className="mt-2 max-w-[60ch] text-muted">
               Escreva com as suas palavras. Pode incluir datas, como "ir de 10 a 15 de janeiro", menos passeios pagos
               ou mais tempo na praia.
             </p>
+            <label htmlFor="ajustes" className="sr-only">
+              Ajustes para o roteiro
+            </label>
             <textarea
+              id="ajustes"
               value={ajustes}
               onChange={(e) => setAjustes(e.target.value)}
               rows={4}
               maxLength={1000}
               placeholder="Ex.: queremos ir de 10 a 15 de janeiro e menos passeios de barco"
-              className="mt-4 w-full rounded-xl border border-line bg-bg px-4 py-3 text-ink placeholder:text-muted"
+              className="mt-4 w-full rounded-2xl border border-line bg-card px-4 py-3 text-ink placeholder:text-muted"
             />
             <div className="mt-4 flex flex-wrap gap-3">
               <button
+                type="button"
                 onClick={() => gerar({ comAjustes: true })}
-                disabled={gerando || !ajustes.trim()}
-                className="rounded-full bg-accent px-6 py-2.5 font-bold text-on-accent disabled:opacity-60"
+                disabled={!ajustes.trim()}
+                className={`rounded-full bg-accent px-6 py-2.5 font-bold text-on-accent disabled:opacity-60 ${FOCO}`}
               >
-                {gerando ? "Refazendo..." : "Refazer com esses ajustes"}
+                Refazer com esses ajustes
               </button>
               <button
+                type="button"
                 onClick={() => gerar()}
-                disabled={gerando}
-                className="rounded-full border border-line px-6 py-2.5 font-medium text-ink disabled:opacity-60"
+                className={`rounded-full border border-line px-6 py-2.5 font-medium text-ink ${FOCO}`}
               >
                 Refazer sem ajustes
               </button>
@@ -344,204 +303,131 @@ export default function RoteiroViagem() {
           </section>
         )}
 
-        {!temDestino && !roteiro && (
-          <section className="mt-10 rounded-3xl border border-dashed border-line bg-card p-10">
-            <p className="font-display text-3xl text-ink">Primeiro, o destino</p>
-            <p className="mt-2 max-w-md text-muted">
-              O roteiro é montado para o lugar escolhido pelo grupo. Assim que houver um destino definido, dá para
-              gerar o roteiro.
-            </p>
+        {carregando && <EsqueletoRoteiro titulo="Carregando o roteiro" />}
+
+        {!carregando && gerando && (
+          <EsqueletoRoteiro
+            titulo={roteiro ? "Refazendo o roteiro" : "Montando o roteiro"}
+            detalhe="Costuma levar alguns segundos. Não feche esta página."
+          />
+        )}
+
+        {!carregando && !gerando && !temDestino && !roteiro && (
+          <EstadoVazio
+            icone="mapa"
+            titulo="Falta escolher o destino"
+            texto="O roteiro é montado para o lugar escolhido pelo grupo. Assim que houver um destino definido, dá para gerar o roteiro."
+          >
             <Link
               to={`/viagens/${id}/destinos`}
-              className="mt-6 inline-block rounded-full bg-accent px-6 py-3 font-bold text-on-accent"
+              className={`inline-block rounded-full bg-accent px-6 py-3 font-bold text-on-accent ${FOCO}`}
             >
               Ir para a votação
             </Link>
-          </section>
+          </EstadoVazio>
         )}
 
-        {temDestino && !roteiro && !souAdmin && (
-          <section className="mt-10 rounded-3xl border border-dashed border-line bg-card p-10">
-            <p className="font-display text-3xl text-ink">O roteiro ainda não saiu</p>
-            <p className="mt-2 max-w-md text-muted">
-              O admin do grupo vai montar o roteiro dia a dia. Você vai ver aqui assim que estiver pronto.
-            </p>
-          </section>
+        {!carregando && !gerando && temDestino && !roteiro && !souAdmin && (
+          <EstadoVazio
+            icone="mapa"
+            titulo="O roteiro ainda não saiu"
+            texto="O admin do grupo vai montar o roteiro dia a dia. Você vai ver aqui assim que estiver pronto."
+          />
         )}
 
-        {temDestino && !roteiro && souAdmin && (
-          <section className="mt-10 rounded-3xl border border-line bg-card p-8">
-            <p className="font-display text-3xl text-ink">Hora de montar o roteiro</p>
-            <p className="mt-2 max-w-md text-muted">
-              A IA usa o perfil do grupo e o menor orçamento informado para montar cada dia, com hospedagem,
-              restaurantes e valores estimados.
-            </p>
-
-            {precisaDatas && (
-              <>
-                <div className="mt-6 grid gap-5 md:grid-cols-2">
-                  <CampoData
-                    label="Ida (opcional)"
-                    value={datas.dataInicio}
-                    onChange={(v) => setDatas((d) => ({ ...d, dataInicio: v }))}
-                  />
-                  <CampoData
-                    label="Volta (opcional)"
-                    value={datas.dataFim}
-                    onChange={(v) => setDatas((d) => ({ ...d, dataFim: v }))}
-                  />
-                </div>
-                <p className="mt-3 text-sm text-muted">
-                  Se deixar as datas em branco, a IA escolhe o período pelo que o grupo contou nas conversas.
-                </p>
-              </>
-            )}
-
-            <button
-              onClick={() => gerar()}
-              disabled={gerando}
-              className="mt-8 rounded-full bg-accent px-7 py-3 font-bold text-on-accent shadow-lg shadow-accent/30 disabled:opacity-60"
-            >
-              {gerando ? "Montando o roteiro..." : "Montar roteiro com a IA"}
-            </button>
-
-            {gerando && (
-              <p className="mt-4 text-sm text-muted">Isso pode levar alguns segundos. Não feche a página.</p>
-            )}
-          </section>
-        )}
-
-        {roteiro && resumo && (
-          <section className="mt-10">
-            <h2 className="font-display text-3xl text-ink">Resumo da viagem</h2>
-            {resumo.datasDefinidasPelaIA && (
-              <p className="mt-2 text-sm text-muted">
-                As datas foram sugeridas pela IA com base nas conversas.
-                {resumo.pedidoAjuste ? ` Último ajuste pedido: "${resumo.pedidoAjuste}".` : ""}
-              </p>
-            )}
-            <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-              <Card
-                rotulo="Hospedagem"
-                valor={hospedagem?.nome ?? "A definir"}
-                detalhe={[hospedagem?.bairro, hospedagem?.tipo].filter(Boolean).join(" · ")}
-              />
-              <Card rotulo="Diária" valor={moeda(hospedagem?.precoDiaria) ?? "—"} detalhe="Por noite, para o grupo" />
-              <Card rotulo="Orçamento" valor={moeda(resumo.orcamentoPorPessoa) ?? "Não informado"} detalhe="Por pessoa" />
-              <Card rotulo="Pessoas" valor={pessoas} detalhe="Confirmadas na viagem" />
-              <Card
-                rotulo="Datas"
-                valor={resumo.dataInicio ? formatarDataBR(resumo.dataInicio) : "—"}
-                detalhe={resumo.dataFim ? `até ${formatarDataBR(resumo.dataFim)}` : null}
-              />
-            </div>
-
-            <div className="mt-4 rounded-2xl border border-turq/40 bg-card p-5">
-              <p className="text-xs font-bold uppercase tracking-[0.16em] text-turq">Custo estimado por pessoa</p>
-              <p className="mt-1 font-display text-4xl text-ink">{moeda(resumo.custoEstimadoPorPessoa) ?? "—"}</p>
-              {hospedagem?.motivo && <p className="mt-3 text-muted">{hospedagem.motivo}</p>}
-              {hospedagem?.nome && (
-                <div className="mt-4 flex flex-wrap gap-3">
-                  <a
-                    href={linkMapsHospedagem(hospedagem, roteiro?.destino ?? viagem?.nome ?? "")}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="rounded-full border border-turq px-4 py-2 text-sm font-bold text-turq transition hover:bg-turq hover:text-on-accent"
-                  >
-                    Ver no Google Maps
-                  </a>
-                  <a
-                    href={linkBookingHospedagem(
-                      hospedagem,
-                      roteiro?.destino ?? viagem?.nome ?? "",
-                      resumo.dataInicio ? String(resumo.dataInicio).slice(0, 10) : null,
-                      resumo.dataFim ? String(resumo.dataFim).slice(0, 10) : null,
-                      pessoas
-                    )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="rounded-full border border-turq px-4 py-2 text-sm font-bold text-turq transition hover:bg-turq hover:text-on-accent"
-                  >
-                    Buscar no Booking
-                  </a>
-                </div>
-              )}
-              {resumo.observacoes && <p className="mt-2 text-sm text-muted">{resumo.observacoes}</p>}
-              <p className="mt-3 text-xs text-muted">
-                Valores aproximados, estimados pela IA. Confirme antes de reservar.
+        {!carregando && !gerando && temDestino && !roteiro && souAdmin && (
+          <section className="mt-12 grid gap-10 rounded-3xl bg-panel p-6 md:grid-cols-[1fr_1.1fr] md:p-12">
+            <div>
+              <h2 className="font-display text-4xl font-semibold leading-tight text-ink">Hora de montar o roteiro</h2>
+              <p className="mt-3 max-w-[44ch] leading-relaxed text-muted">
+                A IA usa o que cada pessoa contou e o menor orçamento informado para montar cada dia, com hospedagem,
+                restaurantes e valores estimados.
               </p>
             </div>
-          </section>
-        )}
 
-        {roteiro && (
-          <section className="mt-12 space-y-14">
-            {roteiro.dias.map((dia, di) => {
-              const temPeriodo = dia.itens.some((i) => i.periodo);
-
-              return (
-                <motion.div
-                  key={dia.dia}
-                                    initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.45, delay: di * 0.08, ease: "easeOut" }}
-                >
-                  <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-4">
-                    <div className="flex items-baseline gap-4">
-                      <span className="font-display text-5xl text-accent [font-variant-numeric:lining-nums]">
-                        {String(dia.dia).padStart(2, "0")}
-                      </span>
-                      <div>
-                        <p className="text-sm font-bold uppercase tracking-[0.18em] text-turq">Dia {dia.dia}</p>
-                        {dia.data && <p className="font-display text-3xl text-ink">{formatarDataBR(dia.data)}</p>}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-4">
-                      {dia.totalDia > 0 && (
-                        <p className="text-sm text-muted">
-                          Estimativa do dia: <span className="font-bold text-ink">{moeda(dia.totalDia)}</span>
-                        </p>
-                      )}
-                      {dia.itens.length > 0 && (
-                        <button
-                          onClick={() => abrirDiaNoMaps(dia)}
-                          className="rounded-full border border-turq px-4 py-2 text-sm font-bold text-turq transition hover:bg-turq hover:text-on-accent"
-                        >
-                          Abrir o dia no Google Maps
-                        </button>
-                      )}
-                    </div>
+            <div>
+              {precisaDatas && (
+                <>
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <CampoData
+                      label="Ida (opcional)"
+                      value={datas.dataInicio}
+                      onChange={(v) => setDatas((d) => ({ ...d, dataInicio: v }))}
+                    />
+                    <CampoData
+                      label="Volta (opcional)"
+                      value={datas.dataFim}
+                      onChange={(v) => setDatas((d) => ({ ...d, dataFim: v }))}
+                    />
                   </div>
+                  <p className="mt-3 text-sm text-muted">
+                    Se deixar as datas em branco, a IA escolhe o período pelo que o grupo contou nas conversas.
+                  </p>
+                </>
+              )}
 
-                  {temPeriodo ? (
-                    <div className="mt-6 grid gap-6 md:grid-cols-3">
-                      {PERIODOS.map((p) => {
-                        const itens = dia.itens.filter((i) => i.periodo === p.chave);
-                        return (
-                          <div key={p.chave}>
-                            <p className="mb-3 font-display text-2xl text-ink">{p.rotulo}</p>
-                            <div className="space-y-3">
-                              {itens.length === 0 && <p className="text-sm text-muted">Dia livre.</p>}
-                              {itens.map((item) => (
-                                <ItemCard key={item.id} item={item} />
-                              ))}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="mt-6 space-y-3">
-                      {dia.itens.map((item) => (
-                        <ItemCard key={item.id} item={item} />
-                      ))}
-                    </div>
-                  )}
-                </motion.div>
-              );
-            })}
+              <button
+                type="button"
+                onClick={() => gerar()}
+                className={`mt-8 rounded-full bg-accent px-7 py-3 font-bold text-on-accent shadow-lg shadow-accent/30 transition hover:brightness-105 ${FOCO}`}
+              >
+                Montar roteiro com a IA
+              </button>
+            </div>
           </section>
+        )}
+
+        {mostrarRoteiro && roteiro.resumo && (
+          <ResumoRoteiro
+            resumo={roteiro.resumo}
+            linkMaps={hospedagem?.nome ? linkMapsHospedagem(hospedagem, destinoTexto) : null}
+            linkBooking={
+              hospedagem?.nome
+                ? linkBookingHospedagem(hospedagem, destinoTexto, dataInicioIso, dataFimIso, pessoas)
+                : null
+            }
+          />
+        )}
+
+        {mostrarRoteiro && dias.length === 0 && (
+          <EstadoVazio
+            icone="mapa"
+            titulo="Este roteiro veio sem dias"
+            texto="Algo saiu errado na montagem. Peça ao admin para refazer o roteiro."
+          />
+        )}
+
+        {mostrarRoteiro && diaAtual && (
+          <>
+            <div className="sticky top-0 z-20 -mx-6 mt-10 bg-bg/90 px-6 py-3 backdrop-blur md:-mx-10 md:px-10">
+              <div className="mx-auto max-w-5xl">
+                <SeletorDias dias={dias} selecionado={indice} onSelecionar={(i) => irParaDia(i)} />
+              </div>
+            </div>
+
+            <div ref={painelRef} className="mt-8 scroll-mt-24">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={diaAtual.dia}
+                  id="painel-dia"
+                  role="tabpanel"
+                  aria-labelledby={`aba-dia-${diaAtual.dia}`}
+                  initial={reduzirMovimento ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduzirMovimento ? undefined : { opacity: 0 }}
+                  transition={{ duration: 0.18, ease: "easeOut" }}
+                >
+                  <DiaRoteiro
+                    dia={diaAtual}
+                    destino={destinoTexto}
+                    anterior={dias[indice - 1] ?? null}
+                    proximo={dias[indice + 1] ?? null}
+                    onIr={(delta) => irParaDia(indice + delta, { rolar: true })}
+                  />
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </>
         )}
       </div>
     </main>
