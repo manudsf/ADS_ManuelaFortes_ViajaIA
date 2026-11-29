@@ -45,7 +45,6 @@ export async function infoConvitePublico(token) {
             where: { papel: "ADMIN" },
             include: { usuario: { select: { nome: true } } },
           },
-          _count: { select: { participantes: true } },
         },
       },
     },
@@ -55,10 +54,14 @@ export async function infoConvitePublico(token) {
     throw new Error("CONVITE_INVALIDO");
   }
 
+  const totalParticipantes = await prisma.participanteViagem.count({
+    where: { viagemId: link.viagemId, statusConvite: "ACEITO" },
+  });
+
   return {
     nomeViagem: link.viagem.nome,
     nomeAdmin: link.viagem.participantes[0]?.usuario.nome ?? null,
-    totalParticipantes: link.viagem._count.participantes,
+    totalParticipantes,
     expiraEm: link.expiraEm,
   };
 }

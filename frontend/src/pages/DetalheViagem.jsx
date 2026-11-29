@@ -269,6 +269,8 @@ export default function DetalheViagem() {
   ];
 
   const podeVerAcoes = confirmadoOuAdminSeguro(euNaViagem);
+  const totalConfirmados = viagem.participantes.filter((p) => p.statusConvite === "ACEITO").length;
+  const totalPendentes = viagem.participantes.filter((p) => p.statusConvite === "PENDENTE").length;
 
   return (
     <main className="min-h-screen bg-bg px-6 py-10">
@@ -365,7 +367,10 @@ export default function DetalheViagem() {
         <section className="mt-10">
           <div className="flex items-baseline justify-between">
             <h2 className="font-display text-2xl text-ink">Turma</h2>
-            <span className="text-sm text-muted">{viagem.participantes.length} pessoa(s)</span>
+            <span className="text-sm text-muted">
+              {totalConfirmados} confirmada(s)
+              {totalPendentes > 0 && ` · ${totalPendentes} convite(s) pendente(s)`}
+            </span>
           </div>
 
           <ul className="mt-4 divide-y divide-line overflow-hidden rounded-3xl border border-line bg-card">

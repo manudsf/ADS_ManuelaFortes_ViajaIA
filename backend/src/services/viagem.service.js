@@ -76,7 +76,6 @@ export async function listarMinhasViagens({ usuarioId }) {
       viagem: {
         include: {
           destinoFinal: { select: { nomeDestino: true } },
-          _count: { select: { participantes: true } },
           roteiro: { select: { id: true } },
           participantes: {
             where: { statusConvite: "ACEITO" },
@@ -100,7 +99,7 @@ export async function listarMinhasViagens({ usuarioId }) {
       dataInicio: v.dataInicio,
       dataFim: v.dataFim,
       destino: v.destinoFinal?.nomeDestino ?? null,
-      totalParticipantes: v._count.participantes,
+      totalParticipantes: v.participantes.length,
       meuPapel: p.papel,
       meuStatusConvite: p.statusConvite,
       conversasPendentes: pendentesConversa,
