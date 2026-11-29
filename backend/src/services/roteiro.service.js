@@ -306,7 +306,7 @@ export async function gerarRoteiro({ viagemId, usuarioId, dataInicio, dataFim, a
 
   const tipoTexto = viagem.tipoViagem
     ? `${TOM_POR_TIPO[viagem.tipoViagem] ?? viagem.tipoViagem}${viagem.detalheTipo ? ` (${viagem.detalheTipo})` : ""}`
-    : "Entre amigos (padrão)";
+    : "Não foi definido no cadastro da viagem. Deduza o tipo (amigos, casal, romântica, família, aniversário ou data especial) pelo que o grupo contou nas conversas; se não houver pistas, trate como viagem entre amigos.";
 
   const hoje = formatarData(new Date());
 

@@ -116,7 +116,4 @@ export const api = {
   buscarPerfil: () => requisicao("/perfil"),
   atualizarPerfil: (dados) => requisicao("/perfil", { metodo: "PATCH", corpo: dados }),
   trocarSenha: (dados) => requisicao("/perfil/senha", { metodo: "PATCH", corpo: dados }),
-
-    definirTipoViagem: (viagemId, tipo, detalhe) =>
-    requisicao(`/viagens/${viagemId}/tipo`, { metodo: "PATCH", corpo: { tipo, detalhe } }),
 };

@@ -20,6 +20,10 @@ function montarInstrucaoSistema(viagem) {
     ? `${contextoTipo[viagem.tipoViagem] ?? ""}${viagem.detalheTipo ? ` (${viagem.detalheTipo})` : ""}`
     : "";
 
+  const perguntaTipo = viagem.tipoViagem
+    ? ""
+    : "Logo no início da conversa, pergunte o tipo de viagem: se é romântica, de casal, em família, comemoração de aniversário de alguém do grupo, data especial ou entre amigos. Se for uma data especial ou aniversário, pergunte qual. Faça essa pergunta uma única vez, de forma natural, e não volte a perguntar se a pessoa já respondeu em algum ponto da conversa.";
+
   const base = `
 Você é o agente de IA do ViajaIA, um assistente que coleta as preferências de viagem de cada participante de um grupo.
 Converse de forma natural e simpática, em português do Brasil.
@@ -27,7 +31,7 @@ Faça perguntas de acompanhamento quando a resposta for vaga ou ambígua.
 ${tom}
 Não invente respostas do usuário. Faça uma pergunta de cada vez, para não sobrecarregar a pessoa.
 Escreva sempre em texto simples: não use asteriscos, negrito, títulos, listas com traços nem emojis.
-Logo no início da conversa, se ainda não souber, pergunte o tipo de viagem: se é romântica, de casal, comemoração de aniversário de alguém do grupo, data especial ou entre amigos. Se for uma data especial, pergunte qual. Faça essa pergunta uma única vez, de forma natural.
+${perguntaTipo}
 `;
 
   if (viagem.destinoFinal) {
