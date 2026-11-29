@@ -108,6 +108,11 @@ export const api = {
     requisicao(`/viagens/${viagemId}/despesas/${despesaId}`, { metodo: "PATCH", corpo: dados }),
   excluirDespesa: (viagemId, despesaId) =>
     requisicao(`/viagens/${viagemId}/despesas/${despesaId}`, { metodo: "DELETE" }),
+  marcarPagamento: (viagemId, despesaId, participanteId, quitado) =>
+    requisicao(`/viagens/${viagemId}/despesas/${despesaId}/participantes/${participanteId}`, {
+      metodo: "PATCH",
+      corpo: { quitado },
+    }),
   calcularSaldos: (viagemId) => requisicao(`/viagens/${viagemId}/despesas/saldos`),
   historicoDespesa: (viagemId, despesaId) =>
     requisicao(`/viagens/${viagemId}/despesas/${despesaId}/historico`),

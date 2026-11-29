@@ -151,6 +151,22 @@ export default function DespesasViagem() {
     }
   }
 
+  async function alternarPagamento(d, parte) {
+    setErro("");
+    setAviso("");
+    try {
+      await api.marcarPagamento(id, d.id, parte.usuarioId, !parte.quitado);
+      setAviso(
+        parte.quitado
+          ? `Pagamento de ${parte.usuario.nome} desmarcado. O saldo voltou a contar essa parte.`
+          : `${parte.usuario.nome} pagou ${moeda(parte.valorDevido)}. O saldo já foi atualizado.`
+      );
+      await recarregar();
+    } catch (err) {
+      setErro(err.message);
+    }
+  }
+
   async function alternarHistorico(d) {
     if (historicos[d.id]) {
       setHistoricos((h) => {
@@ -368,12 +384,21 @@ export default function DespesasViagem() {
                 const minhaParte = d.participacoes.find((p) => p.usuarioId === usuario?.id)?.valorDevido;
                 const souPagador = d.pagoPorId === usuario?.id;
                 const historico = historicos[d.id];
+                const aReceber = d.participacoes.filter((p) => p.usuarioId !== d.pagoPorId);
+                const todosPagaram = aReceber.length > 0 && aReceber.every((p) => p.quitado);
 
                 return (
                   <li key={d.id} className="rounded-3xl border border-line bg-card p-6">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div>
-                        <p className="font-display text-2xl text-ink">{d.descricao}</p>
+                        <p className="flex flex-wrap items-center gap-3 font-display text-2xl text-ink">
+                          {d.descricao}
+                          {todosPagaram && (
+                            <span className="rounded-full bg-turq/20 px-3 py-0.5 font-body text-sm font-bold text-ink">
+                              Quitada
+                            </span>
+                          )}
+                        </p>
                         <p className="mt-1 text-sm text-muted">
                           Pago por {souPagador ? "você" : d.pagoPor.nome} · {formatarDataBR(d.criadoEm)} · dividido
                           entre {d.participacoes.length} pessoa(s)
@@ -388,6 +413,33 @@ export default function DespesasViagem() {
                         )}
                       </div>
                     </div>
+
+                    {aReceber.length > 0 && (
+                      <ul className="mt-5 divide-y divide-line rounded-2xl border border-line">
+                        {aReceber.map((p) => (
+                          <li key={p.usuarioId} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                            <span className="text-ink">
+                              {p.usuarioId === usuario?.id ? "Você" : p.usuario.nome}{" "}
+                              <span className="text-muted">deve {moeda(p.valorDevido)}</span>
+                            </span>
+                            <span className="flex items-center gap-3 text-sm">
+                              <span className={p.quitado ? "font-bold text-turq" : "text-muted"}>
+                                {p.quitado ? "Pago" : "Pendente"}
+                              </span>
+                              {souPagador && (
+                                <button
+                                  onClick={() => alternarPagamento(d, p)}
+                                  className="rounded-full border border-turq px-4 py-1.5 font-bold text-ink transition hover:bg-turq hover:text-on-accent"
+                                >
+                                  {p.quitado ? "Desfazer" : "Marcar como pago"}
+                                  <span className="sr-only"> ({p.usuario.nome})</span>
+                                </button>
+                              )}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
 
                     <div className="mt-5 flex flex-wrap gap-4 text-sm font-bold">
                       {souPagador && (

@@ -111,7 +111,7 @@ export async function editarDespesa({ viagemId, usuarioId, despesaId, descricao,
 
   const atuais = await prisma.participacaoDespesa.findMany({
     where: { despesaId },
-    select: { usuarioId: true },
+    select: { usuarioId: true, valorDevido: true, quitado: true, quitadoEm: true },
   });
   const baseIds = participantesIds ?? atuais.map((a) => a.usuarioId);
   const unicos = [...new Set(baseIds)].filter((id) => idsValidos.has(id));
@@ -120,7 +120,14 @@ export async function editarDespesa({ viagemId, usuarioId, despesaId, descricao,
     throw new Error("SEM_PARTICIPANTES_NA_DESPESA");
   }
 
-  const divisao = dividirIgualmente(novoValor, unicos);
+  // Quem já pagou continua como pago, desde que a parte dessa pessoa não tenha mudado de valor.
+  const jaQuitados = new Map(atuais.filter((a) => a.quitado).map((a) => [a.usuarioId, a]));
+  const divisao = dividirIgualmente(novoValor, unicos).map((parte) => {
+    const anterior = jaQuitados.get(parte.usuarioId);
+    return anterior && anterior.valorDevido === parte.valorDevido
+      ? { ...parte, quitado: true, quitadoEm: anterior.quitadoEm }
+      : parte;
+  });
   const novaDescricao = descricao ?? despesa.descricao;
 
   return prisma.$transaction(async (tx) => {
@@ -173,6 +180,46 @@ export async function excluirDespesa({ viagemId, usuarioId, despesaId }) {
   });
 }
 
+export async function marcarQuitacao({ viagemId, usuarioId, despesaId, participanteId, quitado }) {
+  await exigirParticipante(viagemId, usuarioId);
+
+  const despesa = await prisma.despesa.findFirst({ where: { id: despesaId, viagemId } });
+  if (!despesa) {
+    throw new Error("DESPESA_NAO_ENCONTRADA");
+  }
+  if (despesa.pagoPorId !== usuarioId) {
+    throw new Error("SEM_PERMISSAO");
+  }
+
+  const parte = await prisma.participacaoDespesa.findUnique({
+    where: { despesaId_usuarioId: { despesaId, usuarioId: participanteId } },
+    include: { usuario: { select: { nome: true } } },
+  });
+  if (!parte || participanteId === despesa.pagoPorId) {
+    throw new Error("QUITACAO_INVALIDA");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const atualizada = await tx.participacaoDespesa.update({
+      where: { id: parte.id },
+      data: { quitado, quitadoEm: quitado ? new Date() : null },
+    });
+
+    await tx.historicoDespesa.create({
+      data: {
+        despesaId,
+        acao: quitado ? "QUITADA" : "QUITACAO_DESFEITA",
+        descricao: quitado
+          ? `${parte.usuario.nome} pagou R$ ${parte.valorDevido.toFixed(2)}`
+          : `Pagamento de ${parte.usuario.nome} desmarcado`,
+        feitoPorId: usuarioId,
+      },
+    });
+
+    return atualizada;
+  });
+}
+
 export async function calcularSaldos({ viagemId, usuarioId }) {
   await exigirParticipante(viagemId, usuarioId);
 
@@ -189,10 +236,16 @@ export async function calcularSaldos({ viagemId, usuarioId }) {
   const saldo = new Map(membros.map((m) => [m.usuarioId, { id: m.usuarioId, nome: m.usuario.nome, valor: 0 }]));
 
   for (const d of despesas) {
+    // A parte já paga ao pagador (marcada por ele) sai da conta dos dois lados.
+    const jaRecebido = d.participacoes
+      .filter((p) => p.quitado && p.usuarioId !== d.pagoPorId)
+      .reduce((soma, p) => soma + p.valorDevido, 0);
+
     if (saldo.has(d.pagoPorId)) {
-      saldo.get(d.pagoPorId).valor += d.valor;
+      saldo.get(d.pagoPorId).valor += d.valor - jaRecebido;
     }
     for (const p of d.participacoes) {
+      if (p.quitado && p.usuarioId !== d.pagoPorId) continue;
       if (saldo.has(p.usuarioId)) {
         saldo.get(p.usuarioId).valor -= p.valorDevido;
       }

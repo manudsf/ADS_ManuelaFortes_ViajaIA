@@ -210,6 +210,8 @@ model ParticipacaoDespesa {
   despesaId   String @map("despesa_id")
   usuarioId   String @map("usuario_id")
   valorDevido Float  @map("valor_devido")
+  quitado     Boolean   @default(false)
+  quitadoEm   DateTime? @map("quitado_em")
 
   despesa Despesa @relation(fields: [despesaId], references: [id])
   usuario Usuario @relation(fields: [usuarioId], references: [id])

@@ -10,9 +10,11 @@ function tratarErro(error, res, mensagemPadrao) {
     case "PARTICIPANTE_NAO_CONFIRMADO":
       return res.status(403).json({ erro: "Confirme sua participação na viagem para ver as despesas." });
     case "SEM_PERMISSAO":
-      return res.status(403).json({ erro: "Só quem registrou a despesa pode editá-la ou excluí-la." });
+      return res.status(403).json({ erro: "Só quem registrou a despesa pode editá-la, excluí-la ou marcar pagamentos." });
     case "DESPESA_NAO_ENCONTRADA":
       return res.status(404).json({ erro: "Despesa não encontrada nesta viagem." });
+    case "QUITACAO_INVALIDA":
+      return res.status(400).json({ erro: "Essa pessoa não tem uma parte a pagar nesta despesa." });
     case "VALOR_INVALIDO":
       return res.status(400).json({ erro: "Informe um valor maior que zero." });
     case "SEM_PARTICIPANTES_NA_DESPESA":
@@ -111,5 +113,25 @@ export async function historico(req, res) {
     return res.status(200).json(lista);
   } catch (error) {
     return tratarErro(error, res, "Erro interno ao buscar histórico.");
+  }
+}
+
+export async function quitar(req, res) {
+  try {
+    const { quitado } = req.body ?? {};
+    if (typeof quitado !== "boolean") {
+      return res.status(400).json({ erro: "Informe se a parte foi paga (quitado: true ou false)." });
+    }
+
+    await despesaService.marcarQuitacao({
+      viagemId: req.params.viagemId,
+      usuarioId: req.usuarioId,
+      despesaId: req.params.despesaId,
+      participanteId: req.params.participanteId,
+      quitado,
+    });
+    return res.status(204).send();
+  } catch (error) {
+    return tratarErro(error, res, "Erro interno ao registrar pagamento.");
   }
 }
