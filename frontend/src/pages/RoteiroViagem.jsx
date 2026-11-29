@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { api } from "../services/api.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import CampoData from "../components/CampoData.jsx";
 import { formatarDataBR, paraIso } from "../utils/data.js";
-import html2pdf from "html2pdf.js";
 
 const PERIODOS = [
   { chave: "MANHA", rotulo: "Manhã" },
@@ -65,35 +64,9 @@ function linkBookingHospedagem(hospedagem, destino, dataInicio, dataFim, pessoas
   return `https://www.booking.com/searchresults.html?${params.toString()}`;
 }
 
-// Converte qualquer cor moderna (oklch, lab, color-mix...) para rgb(), que o html2canvas entende.
-function converterParaRgb(cor) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 1;
-  canvas.height = 1;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-
-  ctx.clearRect(0, 0, 1, 1);
-  ctx.fillStyle = "rgba(0, 0, 0, 0)";
-  ctx.fillStyle = cor;
-  ctx.fillRect(0, 0, 1, 1);
-
-  const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
-  return a === 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(2)})`;
-}
-
-const PROPRIEDADES_COR = [
-  "color",
-  "backgroundColor",
-  "borderTopColor",
-  "borderRightColor",
-  "borderBottomColor",
-  "borderLeftColor",
-  "outlineColor",
-];
-
 function Card({ rotulo, valor, detalhe }) {
   return (
-    <div className="pdf-card rounded-2xl border border-line bg-card p-5">
+    <div className="rounded-2xl border border-line bg-card p-5">
       <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted">{rotulo}</p>
       <p className="mt-2 font-display text-2xl leading-tight text-ink">{valor}</p>
       {detalhe && <p className="mt-1 text-sm text-muted">{detalhe}</p>}
@@ -103,7 +76,7 @@ function Card({ rotulo, valor, detalhe }) {
 
 function ItemCard({ item }) {
   return (
-    <div className="pdf-card rounded-2xl border border-line bg-card p-5">
+    <div className="rounded-2xl border border-line bg-card p-5">
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs font-bold uppercase tracking-[0.16em] text-muted">{ROTULO_TIPO[item.tipo]}</span>
         {preco(item.valor) && <span className="text-sm font-bold text-turq">{preco(item.valor)}</span>}
@@ -117,7 +90,6 @@ function ItemCard({ item }) {
 export default function RoteiroViagem() {
   const { id } = useParams();
   const { usuario } = useAuth();
-  const conteudoRef = useRef(null);
   const [viagem, setViagem] = useState(null);
   const [roteiro, setRoteiro] = useState(null);
   const [carregando, setCarregando] = useState(true);
@@ -212,12 +184,12 @@ export default function RoteiroViagem() {
   }
 
   async function baixarPdf() {
-    if (!conteudoRef.current) return;
+    if (!roteiro) return;
 
     setGerandoPdf(true);
     setErro("");
 
-    const destino = roteiro?.destino ?? viagem?.nome ?? "viagem";
+    const destino = roteiro.destino ?? viagem?.nome ?? "viagem";
     const nomeArquivo =
       `roteiro-${destino}`
         .normalize("NFD")
@@ -226,51 +198,42 @@ export default function RoteiroViagem() {
         .toLowerCase() + ".pdf";
 
     try {
-      await html2pdf()
-        .set({
-          margin: [12, 10],
-          filename: nomeArquivo,
-          image: { type: "jpeg", quality: 0.95 },
-          html2canvas: {
-            scale: 2,
-            backgroundColor: "#FFFFFF",
-            onclone: (doc) => {
-              doc.documentElement.removeAttribute("data-theme");
-              doc.querySelectorAll("[data-pdf-ignore]").forEach((el) => el.remove());
+      // O gerador de PDF é pesado, então só é carregado quando a pessoa pede o arquivo.
+      const [{ pdf }, { default: RoteiroPdf }] = await Promise.all([
+        import("@react-pdf/renderer"),
+        import("../pdf/RoteiroPdf.jsx"),
+      ]);
 
-              doc.querySelectorAll("*").forEach((el) => {
-                el.style.transform = "none";
-                el.style.transition = "none";
-                el.style.animation = "none";
-                el.style.opacity = "1";
+      const hospedagemPdf = roteiro.resumo?.hospedagem;
+      const inicio = (roteiro.resumo?.dataInicio ?? viagem?.dataInicio)?.toString().slice(0, 10) ?? null;
+      const fim = (roteiro.resumo?.dataFim ?? viagem?.dataFim)?.toString().slice(0, 10) ?? null;
+      const pessoasConfirmadas = viagem?.participantes.filter((p) => p.statusConvite === "ACEITO").length ?? 0;
 
-                const estilo = doc.defaultView.getComputedStyle(el);
+      const blob = await pdf(
+        <RoteiroPdf
+          destino={destino}
+          periodo={inicio && fim ? `${formatarDataBR(inicio)} até ${formatarDataBR(fim)}` : "Datas a definir"}
+          pessoas={pessoasConfirmadas}
+          resumo={roteiro.resumo}
+          dias={roteiro.dias}
+          linkMapsHospedagem={hospedagemPdf?.nome ? linkMapsHospedagem(hospedagemPdf, destino) : null}
+          linkBooking={
+            hospedagemPdf?.nome
+              ? linkBookingHospedagem(hospedagemPdf, destino, inicio, fim, pessoasConfirmadas)
+              : null
+          }
+          linkDia={(dia) => linkMapsDoDia(dia, destino)}
+        />
+      ).toBlob();
 
-                PROPRIEDADES_COR.forEach((prop) => {
-                  const valor = estilo[prop];
-                  if (valor && /oklch|oklab|lab\(|lch\(|color\(|color-mix/.test(valor)) {
-                    el.style[prop] = converterParaRgb(valor);
-                  }
-                });
-
-                el.style.boxShadow = "none";
-                el.style.textShadow = "none";
-              });
-
-              doc.querySelectorAll(".pdf-card, .pdf-dia").forEach((el) => {
-                el.style.breakInside = "avoid";
-                el.style.pageBreakInside = "avoid";
-              });
-            },
-          },
-          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
-          pagebreak: {
-            mode: ["css", "legacy"],
-            avoid: [".pdf-card", ".pdf-dia"],
-          },
-        })
-        .from(conteudoRef.current)
-        .save();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = nomeArquivo;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
       console.error("Erro ao gerar PDF:", err);
       setErro("Não foi possível gerar o PDF. Tente novamente.");
@@ -294,8 +257,8 @@ export default function RoteiroViagem() {
 
   return (
     <main className="min-h-screen bg-bg px-6 py-12">
-      <div ref={conteudoRef} className="mx-auto max-w-5xl">
-        <Link to={`/viagens/${id}`} data-pdf-ignore className="text-sm font-bold text-accent">
+      <div className="mx-auto max-w-5xl">
+        <Link to={`/viagens/${id}`} className="text-sm font-bold text-accent">
           ← Voltar para a viagem
         </Link>
 
@@ -314,7 +277,7 @@ export default function RoteiroViagem() {
           </div>
 
           {roteiro && (
-            <div data-pdf-ignore className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap gap-3">
               <button
                 onClick={baixarPdf}
                 disabled={gerandoPdf}
@@ -348,7 +311,7 @@ export default function RoteiroViagem() {
         )}
 
         {roteiro && souAdmin && mostrarAjustes && (
-          <section data-pdf-ignore className="mt-6 rounded-3xl border border-line bg-card p-6">
+          <section className="mt-6 rounded-3xl border border-line bg-card p-6">
             <p className="font-display text-2xl text-ink">O que o grupo gostaria de mudar?</p>
             <p className="mt-1 text-sm text-muted">
               Escreva com as suas palavras. Pode incluir datas, como "ir de 10 a 15 de janeiro", menos passeios pagos
@@ -473,12 +436,12 @@ export default function RoteiroViagem() {
               />
             </div>
 
-            <div className="pdf-card mt-4 rounded-2xl border border-turq/40 bg-card p-5">
+            <div className="mt-4 rounded-2xl border border-turq/40 bg-card p-5">
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-turq">Custo estimado por pessoa</p>
               <p className="mt-1 font-display text-4xl text-ink">{moeda(resumo.custoEstimadoPorPessoa) ?? "—"}</p>
               {hospedagem?.motivo && <p className="mt-3 text-muted">{hospedagem.motivo}</p>}
               {hospedagem?.nome && (
-                <div data-pdf-ignore className="mt-4 flex flex-wrap gap-3">
+                <div className="mt-4 flex flex-wrap gap-3">
                   <a
                     href={linkMapsHospedagem(hospedagem, roteiro?.destino ?? viagem?.nome ?? "")}
                     target="_blank"
@@ -519,8 +482,7 @@ export default function RoteiroViagem() {
               return (
                 <motion.div
                   key={dia.dia}
-                  className="pdf-dia"
-                  initial={{ opacity: 0, y: 20 }}
+                                    initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.45, delay: di * 0.08, ease: "easeOut" }}
                 >
@@ -535,7 +497,7 @@ export default function RoteiroViagem() {
                       </div>
                     </div>
 
-                    <div data-pdf-ignore className="flex flex-wrap items-center gap-4">
+                    <div className="flex flex-wrap items-center gap-4">
                       {dia.totalDia > 0 && (
                         <p className="text-sm text-muted">
                           Estimativa do dia: <span className="font-bold text-ink">{moeda(dia.totalDia)}</span>
