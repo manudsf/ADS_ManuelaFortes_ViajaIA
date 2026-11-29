@@ -6,6 +6,11 @@ import { extrairPreferencias } from "./preferencia.service.js";
 const MENSAGEM_ENCERRAMENTO =
   "Perfeito! Registrei suas preferências e esta conversa está concluída. Se quiser ajustar algum detalhe, você ainda pode editar o seu resumo. Obrigado!";
 
+function formatarDataBR(data) {
+  const [ano, mes, dia] = data.toISOString().slice(0, 10).split("-");
+  return `${dia}/${mes}/${ano}`;
+}
+
 function montarInstrucaoSistema(viagem) {
   const contextoTipo = {
     AMIGOS: "A viagem é entre amigos: privilegie vida noturna, experiências em grupo e atividades animadas.",
@@ -24,6 +29,11 @@ function montarInstrucaoSistema(viagem) {
     ? ""
     : "Logo no início da conversa, pergunte o tipo de viagem: se é romântica, de casal, em família, comemoração de aniversário de alguém do grupo, data especial ou entre amigos. Se for uma data especial ou aniversário, pergunte qual. Faça essa pergunta uma única vez, de forma natural, e não volte a perguntar se a pessoa já respondeu em algum ponto da conversa.";
 
+  const temDatas = Boolean(viagem.dataInicio && viagem.dataFim);
+  const blocoDatas = temDatas
+    ? `As datas da viagem já foram definidas pelo administrador: de ${formatarDataBR(viagem.dataInicio)} a ${formatarDataBR(viagem.dataFim)}. Não pergunte sobre datas nem sobre disponibilidade de período; trate essas datas como certas.`
+    : "As datas da viagem ainda não foram definidas. Pergunte as datas possíveis uma única vez, e não volte a perguntar se a pessoa já respondeu em algum ponto da conversa.";
+
   const base = `
 Você é o agente de IA do ViajaIA, um assistente que coleta as preferências de viagem de cada participante de um grupo.
 Converse de forma natural e simpática, em português do Brasil.
@@ -32,18 +42,19 @@ ${tom}
 Não invente respostas do usuário. Faça uma pergunta de cada vez, para não sobrecarregar a pessoa.
 Escreva sempre em texto simples: não use asteriscos, negrito, títulos, listas com traços nem emojis.
 ${perguntaTipo}
+${blocoDatas}
 `;
 
   if (viagem.destinoFinal) {
     return `${base}
 O grupo já decidiu o destino desta viagem: ${viagem.destinoFinal.nomeDestino}.
-Converse com o participante levando esse destino em conta: pergunte sobre orçamento disponível, datas possíveis e restrições (alimentares, de mobilidade etc.), sempre pensando em ${viagem.destinoFinal.nomeDestino} especificamente (ex: tipo de hospedagem, bairro, passeios típicos do lugar).
+Converse com o participante levando esse destino em conta: pergunte sobre orçamento disponível${temDatas ? "" : ", datas possíveis"} e restrições (alimentares, de mobilidade etc.), sempre pensando em ${viagem.destinoFinal.nomeDestino} especificamente (ex: tipo de hospedagem, bairro, passeios típicos do lugar).
 Não pergunte sobre outros destinos nem sobre interesses gerais de viagem — o destino já está definido.
 `;
   }
 
   return `${base}
-O grupo ainda não escolheu um destino. Pergunte sobre orçamento disponível, interesses (praia, cultura, aventura, gastronomia etc.) e datas possíveis — essas respostas serão usadas depois para sugerir destinos compatíveis para o grupo votar.
+O grupo ainda não escolheu um destino. Pergunte sobre orçamento disponível e interesses (praia, cultura, aventura, gastronomia etc.)${temDatas ? "" : " e datas possíveis"} — essas respostas serão usadas depois para sugerir destinos compatíveis para o grupo votar.
 `;
 }
 async function buscarParticipante(viagemId, usuarioId) {
